@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>livemap</title>
+<style>
+  :root {
+    --paper: #f4f6fb; --surface: #fff; --ink: #18203a; --muted: #646c8c; --line: #c9cfe3;
+    --route: #2f5bea; --ok: #12956b; --slow: #d98a00; --bad: #d02f45; --bad-soft: #fdebee;
+    --code: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #131830; --surface: #1b2140; --ink: #e9ecf8; --muted: #9ba3c6; --line: #3b446d;
+      --route: #7f9dff; --ok: #3cc795; --slow: #f0ad3c; --bad: #ff6b7d; --bad-soft: #3b2036;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: var(--paper); color: var(--ink);
+         font: 14px/1.45 "Avenir Next", "Segoe UI", Ubuntu, "Helvetica Neue", Arial, sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 28px; padding: 14px 22px;
+           border-bottom: 1px solid var(--line); background: var(--surface); }
+  h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+  header b { font-size: 17px; font-variant-numeric: tabular-nums; }
+  header span { color: var(--muted); }
+  .alarm, .alarm b, .alarm span { color: var(--bad); }
+  #status { margin-left: auto; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 27vw, 350px); }
+  #map { position: relative; min-height: 0; }
+  #stage { height: 100%; overflow: auto; }
+  svg { display: block; }
+  #empty { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px;
+           text-align: center; color: var(--muted); }
+  .column { fill: var(--muted); font-size: 13px; text-anchor: middle; }
+  .edge { fill: none; stroke: var(--line); stroke-linecap: round; }
+  .edge.repeat { stroke: var(--bad); }
+  .badge rect { fill: var(--bad); }
+  .badge text { fill: var(--surface); font-size: 12px; font-weight: 700; text-anchor: middle; }
+  .node { cursor: pointer; outline: none; }
+  .box { fill: var(--surface); stroke: var(--line); stroke-width: 1.3; }
+  .node:hover .box, .node:focus-visible .box, .node.picked .box { stroke: var(--route); stroke-width: 2.2; }
+  .name { fill: var(--ink); font-size: 13px; font-weight: 600; }
+  .sub { fill: var(--muted); font-size: 12px; }
+  .ok { fill: var(--ok); } .slow { fill: var(--slow); } .bad { fill: var(--bad); }
+  .dot { fill: var(--route); }
+  .dot.hot { fill: var(--bad); }
+  #warn { position: absolute; left: 16px; right: 16px; bottom: 12px; padding: 10px 14px; display: flex;
+          flex-wrap: wrap; align-items: center; gap: 8px; background: var(--bad-soft);
+          border: 1px solid var(--bad); border-radius: 10px; }
+  #warnText { flex: 1 1 320px; min-width: 0; }
+  #warn code { display: block; font: 12px/1.4 var(--code); overflow-wrap: anywhere; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .action { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; }
+  aside { min-height: 0; display: flex; flex-direction: column; background: var(--surface);
+          border-left: 1px solid var(--line); }
+  h2 { margin: 0; padding: 12px 16px 6px; font-size: 14px; overflow-wrap: anywhere; }
+  aside section { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+  #recent { flex: 0 0 42%; border-bottom: 1px solid var(--line); }
+  #selected { flex: 1; }
+  #list { flex: 1; overflow: auto; margin: 0; padding: 0; list-style: none; }
+  #list button { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; width: 100%;
+                 padding: 6px 16px; text-align: left; background: none; border: 0; }
+  #list button:hover, #list li.picked button { background: var(--paper); }
+  #list li.picked button { box-shadow: inset 3px 0 0 var(--route); }
+  #list .what { overflow-wrap: anywhere; }
+  #list small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+  #list small.alarm { color: var(--bad); }
+  #actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 16px 8px; }
+  .outside .box { stroke-dasharray: 5 4; }
+  pre { margin: 0; font: 12px/1.4 var(--code); white-space: pre-wrap; user-select: all; }
+  #detail { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 16px; }
+  .row { display: flex; flex-wrap: wrap; column-gap: 8px; align-items: baseline; padding: 3px 0; }
+  .row .what { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
+  .row code { font: 12px/1.4 var(--code); color: var(--muted); }
+  .row .times-n { color: var(--bad); font-weight: 700; }
+  .row .time { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .row.failed .what { color: var(--bad); }
+  /* half a screen: the panel moves under the map, so class names stay readable */
+  @media (max-width: 1150px) {
+    main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+    aside { flex-direction: row; border-left: 0; border-top: 1px solid var(--line); }
+    #recent { flex: 0 0 42%; border-bottom: 0; border-right: 1px solid var(--line); }
+  }
+  @media (max-width: 720px) {
+    html, body { height: auto; }
+    main { display: block; }
+    #map { height: 62vh; }
+    aside { flex-direction: column; }
+    #recent { border-right: 0; border-bottom: 1px solid var(--line); }
+    #list { max-height: 40vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>livemap</h1>
+  <div><b id="count">0</b> <span>requests</span></div>
+  <div><b id="avg">0 ms</b> <span>average</span></div>
+  <div id="alarm"><b id="warned">0</b> <span>N+1 warnings</span></div>
+  <span id="status">Connecting…</span>
+</header>
+<main>
+  <div id="map">
+    <div id="stage">
+      <svg id="svg" width="0" height="0" aria-label="Map of the calls inside your app">
+        <g id="shapes"></g><g id="dots"></g><g id="badges"></g>
+      </svg>
+    </div>
+    <div id="empty">Waiting for the first request.<br>Use your app and it will show up here.</div>
+    <div id="warn" role="status" hidden>
+      <div id="warnText"></div>
+      <button class="action" id="warnShow">Show request</button>
+      <button class="action" id="warnClose">Dismiss</button>
+    </div>
+  </div>
+  <aside>
+    <section id="recent">
+      <h2>Recent requests</h2>
+      <ul id="list"></ul>
+    </section>
+    <section id="selected">
+    <h2 id="title">Click a request or a box</h2>
+    <div id="actions">
+      <button class="action" id="copy" hidden>Copy for a bug report</button>
+      <button class="action" id="follow" hidden>Follow new requests</button>
+    </div>
+    <div id="detail"></div>
+    </section>
+  </aside>
+</main>
+<script>
+// The database and other services sit together in the last column: both are outside the app.
+const LAYERS = [['request'], ['controller'], ['service'], ['repository'], ['database', 'http']];
+const TITLES = { request: 'Requests', controller: 'Controllers', service: 'Services',
+                 repository: 'Repositories', database: 'Database', http: 'Other services' };
+const UNITS = { request: ['request', 'requests'], database: ['query', 'queries'] };
+const $ = id => document.getElementById(id);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const fmt = ms => ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms >= 100 ? Math.round(ms) + ' ms'
+  : ms >= 1 ? ms.toFixed(1) + ' ms' : ms.toFixed(2) + ' ms';
+const many = (n, words) => `${n} ${n === 1 ? words[0] : words[1]}`;
+
+let run, nodes, edges, seen, total, totalMs, warned, view, pinned, dots = [], ticking = false, queued = false;
+
+function reset() {
+  nodes = new Map(); edges = new Map(); seen = new Set();
+  total = totalMs = warned = 0; view = {}; pinned = false; dots = [];
+  $('list').innerHTML = $('detail').innerHTML = $('shapes').innerHTML = $('badges').innerHTML = '';
+  $('title').textContent = 'Click a request or a box';
+  $('warn').hidden = true; $('empty').hidden = false;
+}
+reset();
+
+const events = new EventSource('/events');
+events.onopen = () => $('status').textContent = 'Live';
+events.onerror = () => $('status').textContent = 'Lost contact with the app. Retrying…';
+events.onmessage = e => add(JSON.parse(e.data));
+
+function add(trace) {
+  if (trace.run !== run) { reset(); run = trace.run; }   // the app was restarted
+  if (seen.has(trace.id)) return;                        // replayed after a reconnect
+  seen.add(trace.id);
+  total++; totalMs += trace.ms;
+  const hops = [];
+  walk(trace.root, null, trace, hops);
+  listItem(trace);
+  if (trace.warnings.length) { warned++; warn(trace); }
+  // Follow new requests, but keep a repeated-query request on screen until the next one.
+  if (!pinned && (trace.warnings.length || !view.trace || !view.trace.warnings.length)) view = { trace };
+  schedule();
+  if (!calm && Date.now() - trace.at < 3000) animate(hops);
+}
+
+function walk(span, parent, trace, hops) {
+  const id = span.layer + ':' + span.name;
+  let node = nodes.get(id);
+  if (!node) nodes.set(id, node = { id, layer: span.layer, name: span.name, calls: 0, ms: 0, parts: new Map() });
+  node.calls++; node.ms += span.ms;
+  const part = node.parts.get(span.detail) || { calls: 0, ms: 0, max: 0 };
+  part.calls++; part.ms += span.ms; part.max = Math.max(part.max, span.ms);
+  node.parts.set(span.detail, part);
+  if (parent) {
+    const from = parent.layer + ':' + parent.name, key = from + ' ' + id;
+    let edge = edges.get(key);
+    if (!edge) edges.set(key, edge = { from, to: id, calls: 0, repeats: 0 });
+    edge.calls++;
+    const repeat = trace.warnings.find(w => w.layer === span.layer && w.name === span.name && w.detail === span.detail);
+    if (repeat) edge.repeats = Math.max(edge.repeats, repeat.count);
+    hops.push({ key, hot: !!repeat || span.failed });
+  }
+  span.children.forEach(child => walk(child, span, trace, hops));
+}
+
+function schedule() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; draw(); panel(); });
+}
+
+function draw() {
+  const columns = LAYERS.map(group => group.flatMap(l => [...nodes.values()].filter(n => n.layer === l)))
+    .filter(c => c.length);
+  if (!columns.length) return;
+  $('empty').hidden = true;
+  const stage = $('stage'), svg = $('svg');
+  const width = Math.max(stage.clientWidth, columns.length * 150 + 10);
+  const height = Math.max(stage.clientHeight, Math.max(...columns.map(c => c.length)) * 82 + 90);
+  const slot = width / columns.length, w = Math.min(200, slot - 30);
+  svg.setAttribute('width', width);
+  svg.setAttribute('height', height);
+  let html = '';
+  columns.forEach((column, i) => {
+    const layers = new Set(column.map(n => n.layer));
+    const heading = layers.size > 1 ? 'Outside the app' : TITLES[column[0].layer];
+    html += `<text class="column" x="${slot * (i + 0.5)}" y="28">${heading}</text>`;
+    column.forEach((node, j) => {
+      node.x = slot * i + (slot - w) / 2;
+      node.y = (height - column.length * 82) / 2 + j * 82 + 10;
+    });
+  });
+
+  let labels = '';
+  for (const edge of edges.values()) {
+    edge.path = route(nodes.get(edge.from), nodes.get(edge.to), w);
+    const [[x0, y0]] = edge.path[0];
+    const d = `M${x0} ${y0}` + edge.path.map(([, p1, p2, p3]) => `C${p1} ${p2} ${p3}`).join('');
+    const thick = 1.5 + Math.min(4, Math.log10(edge.calls) * 1.6);
+    html += `<path class="edge${edge.repeats ? ' repeat' : ''}" stroke-width="${thick}" d="${d}"/>`;
+    if (edge.repeats) {   // drawn above the dots, so it stays readable
+      const [x, middle] = point(edge.path, 0.5), y = middle - 18;
+      labels += `<g class="badge"><rect x="${x - 19}" y="${y - 10}" width="38" height="20" rx="10"/><text x="${x}" y="${y + 4}">${edge.repeats}×</text></g>`;
+    }
+  }
+
+  const focused = document.activeElement?.dataset?.node;
+  for (const node of nodes.values()) {
+    const { x, y } = node, avg = node.ms / node.calls;
+    const speed = avg < 50 ? 'ok' : avg < 250 ? 'slow' : 'bad';
+    const fit = Math.floor((w - 24) / 7.1);
+    const label = node.name.length > fit ? node.name.slice(0, fit - 1) + '…' : node.name;
+    const shape = node.layer === 'database'
+      ? `<path class="box" d="M${x} ${y + 7}v40a${w / 2} 8 0 0 0 ${w} 0v-40"/>`
+        + `<ellipse class="box" cx="${x + w / 2}" cy="${y + 7}" rx="${w / 2}" ry="8"/>`
+      : `<rect class="box" x="${x}" y="${y}" width="${w}" height="54" rx="10"/>`;
+    const down = node.layer === 'database' ? 5 : 0;
+    const kind = node.layer === 'http' ? ' outside' : '';
+    html += `<g class="node${kind}${view.node === node.id ? ' picked' : ''}" data-node="${esc(node.id)}" tabindex="0" role="button">`
+      + `<title>${esc(node.name)}</title>${shape}`
+      + `<rect class="${speed}" x="${x + 8}" y="${y + 13 + down}" width="4" height="29" rx="2"/>`
+      + `<text class="name" x="${x + 19}" y="${y + 23 + down}">${esc(label)}</text>`
+      + `<text class="sub" x="${x + 19}" y="${y + 41 + down}">`
+      + `${w < 150 ? node.calls + '×' : many(node.calls, UNITS[node.layer] || ['call', 'calls'])}, ${fmt(avg)}</text></g>`;
+  }
+  $('shapes').innerHTML = html;
+  $('badges').innerHTML = labels;
+  if (focused) document.querySelector(`[data-node="${CSS.escape(focused)}"]`)?.focus();
+}
+
+function listItem(trace) {
+  const li = document.createElement('li');
+  li.trace = trace;
+  const flags = many(trace.queries, ['query', 'queries'])
+    + (trace.calls ? ', ' + many(trace.calls, ['HTTP call', 'HTTP calls']) : '')
+    + (trace.warnings.length ? ', repeats itself' : '') + (trace.failed ? ', failed' : '');
+  li.innerHTML = `<button><span class="what">${esc(trace.name)}</span><span>${fmt(trace.ms)}</span>`
+    + `<small class="${trace.warnings.length || trace.failed ? 'alarm' : ''}">${flags}</small></button>`;
+  li.firstChild.onclick = () => choose({ trace });
+  $('list').prepend(li);
+  while ($('list').children.length > 50) $('list').lastChild.remove();
+}
+
+function choose(next) {
+  view = next; pinned = true;
+  schedule();
+}
+
+function panel() {
+  $('count').textContent = total;
+  $('avg').textContent = fmt(total ? totalMs / total : 0);
+  $('warned').textContent = warned;
+  $('alarm').classList.toggle('alarm', warned > 0);
+  $('follow').hidden = !pinned;
+  $('copy').hidden = !view.trace;
+  for (const li of $('list').children) li.classList.toggle('picked', li.trace === view.trace);
+  if (view.node) {
+    const node = nodes.get(view.node);
+    $('title').textContent = node.name + ', slowest first';
+    $('detail').innerHTML = [...node.parts].sort((a, b) => b[1].ms / b[1].calls - a[1].ms / a[1].calls)
+      .map(([what, p]) => `<div class="row"><span class="what">${node.layer === 'database' ? `<code>${esc(what)}</code>` : esc(what)}</span>`
+        + `<span class="time">${p.calls}×, ${fmt(p.ms / p.calls)} avg, ${fmt(p.max)} max</span></div>`).join('');
+  } else if (view.trace) {
+    $('title').textContent = view.trace.name;
+    $('detail').innerHTML = treeHtml(view.trace);
+  }
+}
+
+// Identical neighbours (the 20 queries of an N+1) are shown once, with a count and their total time.
+function signature(span) {
+  return span.layer + span.name + span.detail + '[' + span.children.map(signature).join() + ']';
+}
+
+// "lists" holds the child lists of parents that were merged into one row above.
+function rows(lists, depth, found = []) {
+  const spans = lists[0];
+  for (let i = 0, j; i < spans.length; i = j) {
+    const same = signature(spans[i]);
+    for (j = i + 1; j < spans.length && signature(spans[j]) === same; j++);
+    const group = lists.flatMap(list => list.slice(i, j)), first = group[0];
+    const what = first.layer === 'database' || first.layer === 'request' ? first.detail
+      : first.layer === 'http' ? `${first.detail} at ${first.name}` : `${first.name}.${first.detail}`;
+    found.push({ depth, what, sql: first.layer === 'database', count: group.length, failed: first.failed,
+                 ms: group.reduce((sum, s) => sum + s.ms, 0) });
+    rows(group.map(s => s.children), depth + 1, found);
+  }
+  return found;
+}
+
+const treeHtml = trace => rows([[trace.root]], 0).map(r =>
+  `<div class="row${r.failed ? ' failed' : ''}" style="padding-left:${r.depth * 13}px">`
+  + `<span class="what">${r.sql ? `<code>${esc(r.what)}</code>` : esc(r.what)}</span>`
+  + (r.count > 1 ? `<span class="times-n">×${r.count}</span>` : '')
+  + `<span class="time">${fmt(r.ms)}</span></div>`).join('');
+
+// Markdown that reads well when pasted into a GitHub issue.
+const treeText = trace => `**${trace.name}** took ${fmt(trace.ms)} (recorded by livemap)\n\n\`\`\`text\n`
+  + rows([[trace.root]], 0).map(r => '  '.repeat(r.depth) + r.what + (r.count > 1 ? `  ×${r.count}` : '')
+      + `  ${fmt(r.ms)}` + (r.failed ? '  FAILED' : '')).join('\n') + '\n```\n';
+
+function copyTrace() {
+  const text = treeText(view.trace);
+  pinned = true;   // keep this request on screen while the person pastes it
+  navigator.clipboard.writeText(text).then(() => {
+    $('copy').textContent = 'Copied';
+    setTimeout(() => $('copy').textContent = 'Copy for a bug report', 1500);
+    schedule();
+  }, () => $('detail').innerHTML = `<pre>${esc(text)}</pre>`);   // no clipboard: show it to select by hand
+}
+
+function warn(trace) {
+  const w = trace.warnings[0];
+  const what = w.layer === 'database' ? `ran the same query ${w.count} times`
+    : `made the same HTTP call to ${esc(w.name)} ${w.count} times`;
+  $('warnText').innerHTML = `<b>${esc(trace.name)}</b> ${what}<code>${esc(w.detail)}</code>`;
+  $('warnShow').onclick = () => choose({ trace });
+  $('warn').hidden = false;
+}
+
+// A line is a list of curves, each given by four points: start, two that bend it, end.
+function route(a, b, w) {
+  const y1 = a.y + 27, y2 = b.y + 27, x1 = a.x + w;
+  if (a === b) return [[[x1, a.y + 17], [x1 + 36, a.y + 17], [x1 + 36, a.y + 39], [x1, a.y + 39]]];
+  if (b.x <= a.x) return [[[x1, y1], [x1 + 40, y1], [b.x + w + 40, y2], [b.x + w, y2]]];   // same column
+  const x2 = b.x, half = (x2 - x1) / 2;
+  const straight = [[x1, y1], [x1 + half, y1], [x2 - half, y2], [x2, y2]];
+  const between = [...nodes.values()].filter(n => n.x > a.x && n.x < b.x);
+  const blocked = between.some(n => Array.from({ length: 41 }, (_, i) => cubic(straight, i / 40))
+    .some(([x, y]) => x > n.x - 4 && x < n.x + w + 4 && y > n.y - 6 && y < n.y + 60));
+  if (!blocked) return [straight];
+  // It would run through another box and look like that box made the call: go under or over it.
+  const under = Math.max(...between.map(n => n.y + 54)) + 20, over = Math.max(40, Math.min(...between.map(n => n.y)) - 20);
+  const via = Math.abs(under - y1) + Math.abs(under - y2) <= Math.abs(over - y1) + Math.abs(over - y2) ? under : over;
+  const left = Math.min(...between.map(n => n.x)), right = Math.max(...between.map(n => n.x + w));
+  const g1 = (left - x1) / 2, g2 = (x2 - right) / 2;
+  return [
+    [[x1, y1], [x1 + g1, y1], [x1 + g1, via], [left, via]],
+    [[left, via], [left, via], [right, via], [right, via]],
+    [[right, via], [right + g2, via], [right + g2, y2], [x2, y2]],
+  ];
+}
+
+function cubic([p0, p1, p2, p3], t) {
+  const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+  return [0, 1].map(k => a * p0[k] + b * p1[k] + c * p2[k] + d * p3[k]);
+}
+
+// The position a fraction t of the way along a line, so dots keep an even speed around corners.
+function point(path, t) {
+  const lengths = path.map(([p0, , , p3]) => Math.hypot(p3[0] - p0[0], p3[1] - p0[1]));
+  let left = t * lengths.reduce((sum, l) => sum + l, 0);
+  for (let i = 0; i < path.length; i++) {
+    if (left <= lengths[i] && lengths[i] > 0) return cubic(path[i], left / lengths[i]);
+    left -= lengths[i];
+  }
+  return path[path.length - 1][3];
+}
+
+function animate(hops) {
+  const gap = Math.min(170, 2200 / hops.length), now = performance.now();
+  hops.slice(0, 80).forEach((hop, i) => dots.push({ ...hop, start: now + i * gap }));
+  dots = dots.slice(-400);
+  if (!ticking) { ticking = true; requestAnimationFrame(tick); }
+}
+
+function tick(now) {
+  let html = '';
+  dots = dots.filter(dot => now < dot.start + 600);
+  for (const dot of dots) {
+    const t = (now - dot.start) / 600, edge = edges.get(dot.key);
+    if (t < 0 || !edge?.path) continue;
+    const [x, y] = point(edge.path, t * t * (3 - 2 * t));
+    html += `<circle class="dot${dot.hot ? ' hot' : ''}" cx="${x}" cy="${y}" r="${dot.hot ? 6 : 5}"/>`;
+  }
+  $('dots').innerHTML = html;
+  ticking = dots.length > 0;
+  if (ticking) requestAnimationFrame(tick);
+}
+
+const pick = event => {
+  const box = event.target.closest?.('.node');
+  if (box) choose({ node: box.dataset.node });
+};
+$('svg').addEventListener('pointerdown', pick);   // "click" would be lost if the map redraws mid-click
+$('svg').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e); } });
+$('follow').onclick = () => { pinned = false; view = {}; $('title').textContent = 'Waiting for the next request'; $('detail').innerHTML = ''; schedule(); };
+$('copy').onclick = copyTrace;
+$('warnClose').onclick = () => $('warn').hidden = true;
+addEventListener('resize', schedule);
+</script>
+</body>
+</html>
