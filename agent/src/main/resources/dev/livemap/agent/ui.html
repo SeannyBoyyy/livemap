@@ -48,6 +48,7 @@
   .sub { fill: var(--muted); font-size: 12px; }
   .ok { fill: var(--ok); } .slow { fill: var(--slow); } .bad { fill: var(--bad); }
   .dot { fill: var(--route); }
+  .dim { opacity: .16; }   /* not part of the selected request or box */
   .dot.hot { fill: var(--bad); }
   #warn { position: absolute; left: 16px; right: 16px; bottom: 12px; padding: 10px 14px; display: flex;
           flex-wrap: wrap; align-items: center; gap: 8px; background: var(--bad-soft);
@@ -167,14 +168,16 @@ function add(trace) {
   if (seen.has(trace.id)) return;                        // replayed after a reconnect
   seen.add(trace.id);
   total++; totalMs += trace.ms;
-  const hops = [];
+  const hops = trace.hops = [];
+  trace.on = new Set();   // the boxes and lines this request used
   walk(trace.root, null, trace, hops);
   listItem(trace);
   if (trace.warnings.length) { warned++; warn(trace); }
   // Follow new requests, but keep a repeated-query request on screen until the next one.
   if (!pinned && (trace.warnings.length || !view.trace || !view.trace.warnings.length)) view = { trace };
   schedule();
-  if (!calm && Date.now() - trace.at < 3000) animate(hops);
+  // While a selection is on screen, new requests stay quiet so it can be read.
+  if (!pinned && !calm && Date.now() - trace.at < 3000) animate(hops);
 }
 
 function walk(span, parent, trace, hops) {
@@ -185,6 +188,7 @@ function walk(span, parent, trace, hops) {
   const part = node.parts.get(span.detail) || { calls: 0, ms: 0, max: 0 };
   part.calls++; part.ms += span.ms; part.max = Math.max(part.max, span.ms);
   node.parts.set(span.detail, part);
+  trace.on.add(id);
   if (parent) {
     const from = parent.layer + ':' + parent.name, key = from + ' ' + id;
     let edge = edges.get(key);
@@ -192,6 +196,7 @@ function walk(span, parent, trace, hops) {
     edge.calls++;
     const repeat = trace.warnings.find(w => w.layer === span.layer && w.name === span.name && w.detail === span.detail);
     if (repeat) edge.repeats = Math.max(edge.repeats, repeat.count);
+    trace.on.add(key);
     hops.push({ key, hot: !!repeat || span.failed });
   }
   span.children.forEach(child => walk(child, span, trace, hops));
@@ -210,7 +215,12 @@ function draw() {
   $('empty').hidden = true;
   const stage = $('stage'), svg = $('svg');
   const width = Math.max(stage.clientWidth, columns.length * 150 + 10);
-  const height = Math.max(stage.clientHeight, Math.max(...columns.map(c => c.length)) * 82 + 90);
+  const tallest = Math.max(...columns.map(c => c.length));
+  const compact = tallest > 7;   // a big app: smaller boxes, names only
+  const H = compact ? 34 : 54, step = compact ? 46 : 82;
+  const height = Math.max(stage.clientHeight, tallest * step + 90);
+  const on = focus(), dim = id => on && !on.has(id) ? ' dim' : '';
+  order(columns);
   const slot = width / columns.length, w = Math.min(200, slot - 30);
   svg.setAttribute('width', width);
   svg.setAttribute('height', height);
@@ -221,20 +231,20 @@ function draw() {
     html += `<text class="column" x="${slot * (i + 0.5)}" y="28">${heading}</text>`;
     column.forEach((node, j) => {
       node.x = slot * i + (slot - w) / 2;
-      node.y = (height - column.length * 82) / 2 + j * 82 + 10;
+      node.y = (height - column.length * step) / 2 + j * step + 10;
     });
   });
 
   let labels = '';
-  for (const edge of edges.values()) {
-    edge.path = route(nodes.get(edge.from), nodes.get(edge.to), w);
+  for (const [key, edge] of edges) {
+    edge.path = route(nodes.get(edge.from), nodes.get(edge.to), w, H);
     const [[x0, y0]] = edge.path[0];
     const d = `M${x0} ${y0}` + edge.path.map(([, p1, p2, p3]) => `C${p1} ${p2} ${p3}`).join('');
     const thick = 1.5 + Math.min(4, Math.log10(edge.calls) * 1.6);
-    html += `<path class="edge${edge.repeats ? ' repeat' : ''}" stroke-width="${thick}" d="${d}"/>`;
+    html += `<path class="edge${edge.repeats ? ' repeat' : ''}${dim(key)}" stroke-width="${thick}" d="${d}"/>`;
     if (edge.repeats) {   // drawn above the dots, so it stays readable
       const [x, middle] = point(edge.path, 0.5), y = middle - 18;
-      labels += `<g class="badge"><rect x="${x - 19}" y="${y - 10}" width="38" height="20" rx="10"/><text x="${x}" y="${y + 4}">${edge.repeats}×</text></g>`;
+      labels += `<g class="badge${dim(key)}"><rect x="${x - 19}" y="${y - 10}" width="38" height="20" rx="10"/><text x="${x}" y="${y + 4}">${edge.repeats}×</text></g>`;
     }
   }
 
@@ -242,20 +252,20 @@ function draw() {
   for (const node of nodes.values()) {
     const { x, y } = node, avg = node.ms / node.calls;
     const speed = avg < 50 ? 'ok' : avg < 250 ? 'slow' : 'bad';
-    const fit = Math.floor((w - 24) / 7.1);
+    const fit = Math.floor((w - 24) / 7.1), body = H - 14;
     const label = node.name.length > fit ? node.name.slice(0, fit - 1) + '…' : node.name;
     const shape = node.layer === 'database'
-      ? `<path class="box" d="M${x} ${y + 7}v40a${w / 2} 8 0 0 0 ${w} 0v-40"/>`
+      ? `<path class="box" d="M${x} ${y + 7}v${body}a${w / 2} 8 0 0 0 ${w} 0v${-body}"/>`
         + `<ellipse class="box" cx="${x + w / 2}" cy="${y + 7}" rx="${w / 2}" ry="8"/>`
-      : `<rect class="box" x="${x}" y="${y}" width="${w}" height="54" rx="10"/>`;
-    const down = node.layer === 'database' ? 5 : 0;
+      : `<rect class="box" x="${x}" y="${y}" width="${w}" height="${H}" rx="10"/>`;
+    const down = node.layer === 'database' ? (compact ? 3 : 5) : 0;
+    const sub = `${w < 150 ? node.calls + '×' : many(node.calls, UNITS[node.layer] || ['call', 'calls'])}, ${fmt(avg)}`;
     const kind = node.layer === 'http' ? ' outside' : '';
-    html += `<g class="node${kind}${view.node === node.id ? ' picked' : ''}" data-node="${esc(node.id)}" tabindex="0" role="button">`
-      + `<title>${esc(node.name)}</title>${shape}`
-      + `<rect class="${speed}" x="${x + 8}" y="${y + 13 + down}" width="4" height="29" rx="2"/>`
-      + `<text class="name" x="${x + 19}" y="${y + 23 + down}">${esc(label)}</text>`
-      + `<text class="sub" x="${x + 19}" y="${y + 41 + down}">`
-      + `${w < 150 ? node.calls + '×' : many(node.calls, UNITS[node.layer] || ['call', 'calls'])}, ${fmt(avg)}</text></g>`;
+    html += `<g class="node${kind}${view.node === node.id ? ' picked' : ''}${dim(node.id)}" data-node="${esc(node.id)}" tabindex="0" role="button">`
+      + `<title>${esc(node.name)}, ${sub}</title>${shape}`
+      + `<rect class="${speed}" x="${x + 8}" y="${y + (compact ? 8 : 13) + down}" width="4" height="${compact ? 18 : 29}" rx="2"/>`
+      + `<text class="name" x="${x + 19}" y="${y + (compact ? 22 : 23) + down}">${esc(label)}</text>`
+      + (compact ? '' : `<text class="sub" x="${x + 19}" y="${y + 41 + down}">${sub}</text>`) + '</g>';
   }
   $('shapes').innerHTML = html;
   $('badges').innerHTML = labels;
@@ -277,7 +287,33 @@ function listItem(trace) {
 
 function choose(next) {
   view = next; pinned = true;
+  dots = [];
   schedule();
+  if (next.trace && !calm) animate(next.trace.hops);   // replay it
+}
+
+// What stays bright: one request's path, or one box with everything it talks to.
+function focus() {
+  if (!pinned) return null;
+  if (view.trace) return view.trace.on;
+  const on = new Set([view.node]);
+  for (const [key, edge] of edges) {
+    if (edge.from === view.node || edge.to === view.node) on.add(key).add(edge.from).add(edge.to);
+  }
+  return on;
+}
+
+// Puts each box near the boxes that call it, so fewer lines cross.
+function order(columns) {
+  const rank = new Map();
+  columns.forEach(column => {
+    const pull = node => {
+      const from = [...edges.values()].filter(e => e.to === node.id && rank.has(e.from)).map(e => rank.get(e.from));
+      return from.length ? from.reduce((a, b) => a + b) / from.length : 0;
+    };
+    column.sort((a, b) => pull(a) - pull(b));
+    column.forEach((node, j) => rank.set(node.id, j - (column.length - 1) / 2));
+  });
 }
 
 function panel() {
@@ -292,7 +328,7 @@ function panel() {
     const node = nodes.get(view.node);
     $('title').textContent = node.name + ', slowest first';
     $('detail').innerHTML = [...node.parts].sort((a, b) => b[1].ms / b[1].calls - a[1].ms / a[1].calls)
-      .map(([what, p]) => `<div class="row"><span class="what">${node.layer === 'database' ? `<code>${esc(what)}</code>` : esc(what)}</span>`
+      .map(([what, p]) => `<div class="row"><span class="what">${node.layer === 'database' ? code(what) : esc(what)}</span>`
         + `<span class="time">${p.calls}×, ${fmt(p.ms / p.calls)} avg, ${fmt(p.max)} max</span></div>`).join('');
   } else if (view.trace) {
     $('title').textContent = view.trace.name;
@@ -321,9 +357,13 @@ function rows(lists, depth, found = []) {
   return found;
 }
 
+// Generated SQL lists dozens of columns; the panel keeps what matters and shows the rest on hover.
+const code = sql => `<code title="${esc(sql)}">${esc(sql.replace(/^select (.*?) from /i,
+  (all, columns) => columns.length > 40 ? 'select … from ' : all))}</code>`;
+
 const treeHtml = trace => rows([[trace.root]], 0).map(r =>
   `<div class="row${r.failed ? ' failed' : ''}" style="padding-left:${r.depth * 13}px">`
-  + `<span class="what">${r.sql ? `<code>${esc(r.what)}</code>` : esc(r.what)}</span>`
+  + `<span class="what">${r.sql ? code(r.what) : esc(r.what)}</span>`
   + (r.count > 1 ? `<span class="times-n">×${r.count}</span>` : '')
   + `<span class="time">${fmt(r.ms)}</span></div>`).join('');
 
@@ -352,18 +392,18 @@ function warn(trace) {
 }
 
 // A line is a list of curves, each given by four points: start, two that bend it, end.
-function route(a, b, w) {
-  const y1 = a.y + 27, y2 = b.y + 27, x1 = a.x + w;
-  if (a === b) return [[[x1, a.y + 17], [x1 + 36, a.y + 17], [x1 + 36, a.y + 39], [x1, a.y + 39]]];
+function route(a, b, w, H) {
+  const y1 = a.y + H / 2, y2 = b.y + H / 2, x1 = a.x + w;
+  if (a === b) return [[[x1, a.y + H * .3], [x1 + 36, a.y + H * .3], [x1 + 36, a.y + H * .7], [x1, a.y + H * .7]]];
   if (b.x <= a.x) return [[[x1, y1], [x1 + 40, y1], [b.x + w + 40, y2], [b.x + w, y2]]];   // same column
   const x2 = b.x, half = (x2 - x1) / 2;
   const straight = [[x1, y1], [x1 + half, y1], [x2 - half, y2], [x2, y2]];
   const between = [...nodes.values()].filter(n => n.x > a.x && n.x < b.x);
   const blocked = between.some(n => Array.from({ length: 41 }, (_, i) => cubic(straight, i / 40))
-    .some(([x, y]) => x > n.x - 4 && x < n.x + w + 4 && y > n.y - 6 && y < n.y + 60));
+    .some(([x, y]) => x > n.x - 4 && x < n.x + w + 4 && y > n.y - 6 && y < n.y + H + 6));
   if (!blocked) return [straight];
   // It would run through another box and look like that box made the call: go under or over it.
-  const under = Math.max(...between.map(n => n.y + 54)) + 20, over = Math.max(40, Math.min(...between.map(n => n.y)) - 20);
+  const under = Math.max(...between.map(n => n.y + H)) + 20, over = Math.max(40, Math.min(...between.map(n => n.y)) - 20);
   const via = Math.abs(under - y1) + Math.abs(under - y2) <= Math.abs(over - y1) + Math.abs(over - y2) ? under : over;
   const left = Math.min(...between.map(n => n.x)), right = Math.max(...between.map(n => n.x + w));
   const g1 = (left - x1) / 2, g2 = (x2 - right) / 2;

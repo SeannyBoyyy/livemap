@@ -102,7 +102,10 @@ public final class LiveMapAgent {
                             .bind(MethodAdvice.Layer.class, layer)
                             .to(MethodAdvice.class)
                             // not synthetic: compiler-generated bridge methods would count twice
-                            .on(isMethod().and(isPublic()).and(not(isStatic())).and(not(isSynthetic()))));
+                            // not @InitBinder: form setup that runs again and again and only adds noise
+                            .on(isMethod().and(isPublic()).and(not(isStatic())).and(not(isSynthetic()))
+                                    .and(not(isAnnotatedWith(
+                                            named("org.springframework.web.bind.annotation.InitBinder"))))));
                 })
                 // Calls on Spring Data repositories (interfaces such as JpaRepository).
                 .type(named(SPRING_DATA_CALL))

@@ -23,6 +23,8 @@ java demo/Traffic.java
 
 ## Use it on your own app
 
+Each [release](../../releases) has a ready-built `livemap-agent.jar`, so you don't have to build it yourself.
+
 ```bash
 # a packaged app
 java -javaagent:/path/to/livemap-agent.jar -jar your-app.jar
@@ -42,6 +44,7 @@ Options go after the jar name: `-javaagent:livemap-agent.jar=port=7071,repeats=1
 - Calls to other services, one dashed box for each host.
 - A warning when one request runs the same query, or makes the same HTTP call, 5 or more times.
 - The call tree of any request, with timings and SQL. **Copy for a bug report** puts it on your clipboard as Markdown.
+- Click a request or a box to light up only that part of the map, and to replay the request.
 - Click a box to see its slowest methods, queries or calls.
 
 ## Privacy
@@ -54,6 +57,7 @@ The map is served to your own computer only (127.0.0.1). Values written in SQL a
 - Your own methods appear only if they are public and their class is a `@Controller`, `@RestController`, `@Service` or `@Repository`.
 - HTTP calls are tracked for `RestTemplate`, `RestClient` and HTTP interfaces built on them, not for `WebClient`, Feign or `java.net.http`.
 - A single request is cut off after 2,000 steps.
+- With more than 7 boxes in one column, the boxes get smaller. Big apps are easier to read one request at a time.
 - Nothing is saved to disk. The agent keeps the last 100 requests in memory.
 
 ## Overhead
@@ -74,13 +78,18 @@ Measured on a 1-CPU Linux machine with the demo (Spring Boot 4.1, in-memory H2) 
 
 ## Tested with
 
-Spring Boot 3.5 (Tomcat) and 4.1 (Jetty); Java 17, 21 and 25; H2, PostgreSQL 16 and MySQL 8.0 with HikariCP; Hibernate with Spring Data JPA; `RestTemplate` and `RestClient`.
+[Spring PetClinic](https://github.com/spring-projects/spring-petclinic), where it shows that drawing the new-pet page runs the same query 7 times; Spring Boot 3.5 (Tomcat) and 4.1 (Jetty); Java 17, 21 and 25; H2, PostgreSQL 16 and MySQL 8.0 with HikariCP; Hibernate with Spring Data JPA; `RestTemplate` and `RestClient`.
 
 ## Roadmap
 
 - [x] One call tree per request, down to the SQL
 - [x] Live animated map and repeated-query warnings
 - [x] Calls to other services, Spring Data repository names, copy for a bug report
-- [x] Tested on PostgreSQL and MySQL
+- [x] Tested on PostgreSQL, MySQL and Spring PetClinic
+- [x] Focus on one request or box, and a compact layout for bigger apps
 - [ ] Follow work handed to `@Async` and other threads
 - [ ] `WebClient` and Feign calls
+
+## Built with AI help
+
+livemap was written with help from AI (Claude).
