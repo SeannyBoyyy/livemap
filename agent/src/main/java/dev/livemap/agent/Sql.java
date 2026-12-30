@@ -5,9 +5,12 @@ import java.util.regex.Pattern;
 /** Replaces the values in a query with ?, so equal queries look equal and no data is shown. */
 final class Sql {
 
-    private static final Pattern STRINGS = Pattern.compile("'[^']*(?:''[^']*)*'");
+    // "*+" and "++" mean "never go back". With a plain "*" or "+" around a group, Java kept track of every
+    // round and crashed (StackOverflowError) on long texts and long lists such as IN (?, ?, ...).
+    // STRINGS is one 'quoted' piece, or several side by side, because '' inside a text makes two pieces.
+    private static final Pattern STRINGS = Pattern.compile("(?:'[^']*+')++");
     private static final Pattern NUMBERS = Pattern.compile("\\b\\d+(?:\\.\\d+)?\\b");
-    private static final Pattern LISTS = Pattern.compile("\\(\\s*\\?(?:\\s*,\\s*\\?)+\\s*\\)");
+    private static final Pattern LISTS = Pattern.compile("\\(\\s*+\\?(?:\\s*+,\\s*+\\?)++\\s*+\\)");
     private static final Pattern SPACES = Pattern.compile("\\s+");
 
     private Sql() {

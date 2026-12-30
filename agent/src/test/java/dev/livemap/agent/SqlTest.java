@@ -29,6 +29,14 @@ class SqlTest {
     }
 
     @Test
+    void veryLongListsAndTextsDoNotCrash() {
+        assertEquals("select * from a where id in (?)",
+                Sql.normalize("select * from a where id in (" + "?, ".repeat(100_000) + "?)"));
+        assertEquals("insert into t values (?)",
+                Sql.normalize("insert into t values ('" + "it''s ".repeat(100_000) + "')"));
+    }
+
+    @Test
     void textIsEscapedForJson() {
         assertEquals("\"a \\\"b\\\" \\\\ \\u000a\"", Collector.quote("a \"b\" \\ \n"));
     }

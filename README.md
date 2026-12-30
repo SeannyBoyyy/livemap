@@ -49,7 +49,7 @@ Options go after the jar name: `-javaagent:livemap-agent.jar=port=7071,repeats=1
 
 ## Privacy
 
-The map is served to your own computer only (127.0.0.1). Values written in SQL as `'text'` or as numbers are replaced with `?`. URLs lose their query string, and numbers and long codes in their paths become `{id}`. Use livemap while developing, not on a production server.
+The map is served to your own computer only (127.0.0.1). Values written in SQL as `'text'` or as numbers are replaced with `?`. Text in `"double quotes"` is not replaced, even though MySQL accepts it for values, because other databases use it for table and column names. URLs lose their query string, and numbers and long codes in their paths become `{id}`. Use livemap while developing, not on a production server.
 
 ## Limits
 

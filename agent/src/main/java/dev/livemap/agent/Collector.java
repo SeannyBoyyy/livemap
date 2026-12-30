@@ -35,7 +35,7 @@ final class Collector {
                     publish(Recorder.FINISHED.take());
                 } catch (InterruptedException e) {
                     return;
-                } catch (RuntimeException e) {
+                } catch (Throwable e) { // even an Error: one bad request must not stop the map
                     System.err.println("[livemap] " + e);
                 }
             }
