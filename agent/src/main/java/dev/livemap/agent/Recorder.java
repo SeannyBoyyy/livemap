@@ -98,7 +98,12 @@ public final class Recorder {
             return null;
         }
         URI target = (URI) uri;
-        String host = target.getPort() == -1 ? target.getHost() : target.getHost() + ":" + target.getPort();
+        // Not getHost(): Java returns null there for a name with "_" in it, such as "order_service".
+        String authority = target.getRawAuthority(); // host and port, maybe with "user:password@" in front
+        if (authority == null) {
+            return null;
+        }
+        String host = authority.substring(authority.lastIndexOf('@') + 1);
         // The query string is left out: it often carries keys and personal data.
         return open(HTTP, host, call(request, "getMethod") + " " + UrlPath.template(target.getRawPath()));
     }

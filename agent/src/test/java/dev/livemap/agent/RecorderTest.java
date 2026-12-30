@@ -30,8 +30,18 @@ class RecorderTest {
 
     /** What the recorder needs from a RestTemplate or RestClient request. */
     public static final class FakeHttpRequest {
+        private final String url;
+
+        public FakeHttpRequest() {
+            this("http://user:secret@stock.example:8081/items/42?key=secret");
+        }
+
+        public FakeHttpRequest(String url) {
+            this.url = url;
+        }
+
         public URI getURI() {
-            return URI.create("http://user:secret@stock.example:8081/items/42?key=secret");
+            return URI.create(url);
         }
 
         public String getMethod() {
@@ -114,6 +124,18 @@ class RecorderTest {
         String json = collector.toJson(Recorder.FINISHED.remove());
         assertTrue(json.contains("\"name\":\"stock.example:8081\",\"detail\":\"GET /items/{id}\""), json);
         assertTrue(json.contains("\"calls\":1,"), json);
+        assertFalse(json.contains("secret"), json);
+    }
+
+    @Test
+    void aHostNameWithAnUnderscoreStaysOnTheMap() {
+        FakeHttpRequest request = new FakeHttpRequest("http://user:secret@order_service:8080/items/42");
+        Object controller = Recorder.enter("controller", "demo.StockController", "check");
+        Recorder.exit(Recorder.enterHttpCall(request), null);
+        Recorder.exit(controller, null);
+
+        String json = collector.toJson(Recorder.FINISHED.remove());
+        assertTrue(json.contains("\"name\":\"order_service:8080\",\"detail\":\"GET /items/{id}\""), json);
         assertFalse(json.contains("secret"), json);
     }
 

@@ -93,3 +93,7 @@ Measured on a 1-CPU Linux machine with the demo (Spring Boot 4.1, in-memory H2) 
 ## Built with AI help
 
 livemap was written with help from AI (Claude).
+
+## License
+
+[MIT](LICENSE). The jar also contains [Byte Buddy](https://bytebuddy.net), which has the Apache 2.0 license.

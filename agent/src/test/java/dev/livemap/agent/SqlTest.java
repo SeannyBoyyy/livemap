@@ -13,6 +13,16 @@ class SqlTest {
     }
 
     @Test
+    void aBackslashBeforeAQuoteNeverShowsAValue() {
+        // MySQL reads \' as a quote inside the text.
+        assertEquals("select * from users where name = ?",
+                Sql.normalize("select * from users where name = 'O\\'Brien' and token = 'abc-SECRET'"));
+        // Other databases read the same two characters as a backslash and then the end of the text.
+        assertEquals("select * from files where dir = ? order by id",
+                Sql.normalize("select * from files where dir = 'C:\\' and token = 'abc-SECRET' order by id"));
+    }
+
+    @Test
     void listsOfAnyLengthLookTheSame() {
         assertEquals(Sql.normalize("delete from a where id in (?, ?)"),
                 Sql.normalize("delete from a where id in (1,2,3)"));
