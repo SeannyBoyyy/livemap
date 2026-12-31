@@ -29,11 +29,22 @@ class SqlTest {
     }
 
     @Test
+    void lessCommonWaysOfWritingValuesAreHiddenToo() {
+        assertEquals("select * from u where a = ? and b = ? and c = ?",
+                Sql.normalize("select * from u where a = 0x41F and b = 1e5 and c = $$it's a secret$$"));
+        // a numbered parameter such as $1 is not the start of a $$ text
+        assertEquals("select ?, ? from u where id = $?",
+                Sql.normalize("select $tag$abc$tag$, 'a $$ b' from u where id = $1"));
+    }
+
+    @Test
     void veryLongListsAndTextsDoNotCrash() {
         assertEquals("select * from a where id in (?)",
                 Sql.normalize("select * from a where id in (" + "?, ".repeat(100_000) + "?)"));
         assertEquals("insert into t values (?)",
                 Sql.normalize("insert into t values ('" + "it''s ".repeat(100_000) + "')"));
+        assertEquals("insert into t values (?)",
+                Sql.normalize("insert into t values ($$" + "word ".repeat(100_000) + "$$)"));
     }
 
     @Test

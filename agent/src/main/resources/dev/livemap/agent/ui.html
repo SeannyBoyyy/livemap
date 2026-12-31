@@ -147,10 +147,10 @@ const fmt = ms => ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms >= 100 ? Math.
   : ms >= 1 ? ms.toFixed(1) + ' ms' : ms.toFixed(2) + ' ms';
 const many = (n, words) => `${n} ${n === 1 ? words[0] : words[1]}`;
 
-let run, nodes, edges, seen, total, totalMs, warned, view, pinned, dots = [], ticking = false, queued = false;
+let run, nodes, edges, seen, total, totalMs, warned, view, pinned, dismissed, dots = [], ticking = false, queued = false;
 
 function reset() {
-  nodes = new Map(); edges = new Map(); seen = new Set();
+  nodes = new Map(); edges = new Map(); seen = new Set(); dismissed = new Set();
   total = totalMs = warned = 0; view = {}; pinned = false; dots = [];
   $('list').innerHTML = $('detail').innerHTML = $('shapes').innerHTML = $('badges').innerHTML = '';
   $('title').textContent = 'Click a request or a box';
@@ -383,11 +383,14 @@ function copyTrace() {
 }
 
 function warn(trace) {
-  const w = trace.warnings[0];
+  const key = w => JSON.stringify([trace.name, w.name, w.detail]);
+  const w = trace.warnings.find(w => !dismissed.has(key(w)));
+  if (!w) return;   // already dismissed
   const what = w.layer === 'database' ? `ran the same query ${w.count} times`
     : `made the same HTTP call to ${esc(w.name)} ${w.count} times`;
   $('warnText').innerHTML = `<b>${esc(trace.name)}</b> ${what}<code>${esc(w.detail)}</code>`;
   $('warnShow').onclick = () => choose({ trace });
+  $('warnClose').onclick = () => { dismissed.add(key(w)); $('warn').hidden = true; };
   $('warn').hidden = false;
 }
 
@@ -459,7 +462,6 @@ $('svg').addEventListener('pointerdown', pick);   // "click" would be lost if th
 $('svg').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e); } });
 $('follow').onclick = () => { pinned = false; view = {}; $('title').textContent = 'Waiting for the next request'; $('detail').innerHTML = ''; schedule(); };
 $('copy').onclick = copyTrace;
-$('warnClose').onclick = () => $('warn').hidden = true;
 addEventListener('resize', schedule);
 </script>
 </body>

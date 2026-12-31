@@ -46,8 +46,17 @@ public final class LiveMapAgent {
     public static void premain(String args, Instrumentation instrumentation) {
         Collector collector = new Collector(option(args, "repeats", 5));
         collector.start();
-        WebServer.start(option(args, "port", 7070), collector);
+        WebServer.start(port(args), collector);
         instrument(instrumentation);
+    }
+
+    static int port(String args) {
+        int port = option(args, "port", 7070);
+        if (port < 1 || port > 65535) {
+            System.err.println("[livemap] ignoring port=" + port + " (a port is 1 to 65535), using 7070");
+            return 7070;
+        }
+        return port;
     }
 
     /** Reads one number from agent arguments such as "port=7071,repeats=10". */
