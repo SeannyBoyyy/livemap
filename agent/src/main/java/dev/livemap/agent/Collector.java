@@ -115,7 +115,7 @@ final class Collector {
     /** Writes one span and its children; returns true if any of them threw. */
     private static boolean append(StringBuilder json, Span span, Map<String, Outside> outside) {
         boolean database = Recorder.DATABASE.equals(span.layer);
-        String detail = database ? Sql.normalize(span.detail) : span.detail;
+        String detail = database ? Sql.normalize(span.detail, span.failed) : span.detail;
         if (database || Recorder.HTTP.equals(span.layer)) {
             outside.computeIfAbsent(span.name + " " + detail,
                     key -> new Outside(span.layer, span.name, detail)).count++;

@@ -49,7 +49,7 @@ Options go after the jar name: `-javaagent:livemap-agent.jar=port=7071,repeats=1
 
 ## Privacy
 
-The map is served to your own computer only (127.0.0.1). Values written in SQL as `'text'` or as numbers are replaced with `?`. Text in `"double quotes"` is not replaced, even though MySQL accepts it for values, because other databases use it for table and column names. URLs lose their query string, and numbers and long codes in their paths become `{id}`. Use livemap while developing, not on a production server.
+The map is served to your own computer only (127.0.0.1). Values written in SQL as `'text'` or as numbers are replaced with `?`. Text in `"double quotes"` is not replaced, even though MySQL accepts it for values, because other databases use it for table and column names. SQL comments are left out. A query that failed, or that can't be read safely (one with `\'`, for example), is shown only up to its first value. URLs lose their query string, and numbers and long codes in their paths become `{id}`. Use livemap while developing, not on a production server.
 
 ## Limits
 
@@ -59,6 +59,7 @@ The map is served to your own computer only (127.0.0.1). Values written in SQL a
 - A single request is cut off after 2,000 steps.
 - With more than 7 boxes in one column, the boxes get smaller. Big apps are easier to read one request at a time.
 - Nothing is saved to disk. The agent keeps the last 100 requests in memory.
+- Docker is not tested. The map only listens on 127.0.0.1 inside the container, so you probably can't open it from your computer.
 
 ## Overhead
 
