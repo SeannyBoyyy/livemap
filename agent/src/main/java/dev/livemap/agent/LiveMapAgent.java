@@ -97,6 +97,7 @@ public final class LiveMapAgent {
                 // The order matters: the checks that need only a name or a class loader come first.
                 .ignore(any(), isBootstrapClassLoader().or(isExtensionClassLoader()))
                 .or(skipped.and(not(named(SPRING_DATA_CALL).or(named(HTTP_REQUEST)))))
+                .or(nameContains("$Hibernate")) // classes that Hibernate makes up while the app runs
                 .or(isSynthetic())
                 // Each web request handled by Spring MVC.
                 .type(named("org.springframework.web.servlet.DispatcherServlet"))

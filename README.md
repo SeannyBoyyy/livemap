@@ -53,7 +53,7 @@ The map is served to your own computer only (127.0.0.1). Values written in SQL a
 
 ## Limits
 
-- Spring MVC only. WebFlux, `@Async` work and scheduled jobs are not tracked.
+- Only Spring MVC web requests are tracked. WebFlux, WebSocket messages, `@Async` work and timers are not.
 - Your own methods appear only if they are public and their class is a `@Controller`, `@RestController`, `@Service` or `@Repository`.
 - HTTP calls are tracked for `RestTemplate`, `RestClient` and HTTP interfaces built on them, not for `WebClient`, Feign or `java.net.http`.
 - A single request is cut off after 2,000 steps.
@@ -71,6 +71,8 @@ Measured on a 1-CPU Linux machine with the demo (Spring Boot 4.1, in-memory H2) 
 | Request with 21 queries (median) | 1.09 ms | 1.32 ms |
 | App startup | 5.8 s | 7.4 s |
 
+Bigger apps lose more time at startup. In tests, Komga and Tolgee took several seconds longer to start.
+
 ## How it works
 
 1. As classes load, [Byte Buddy](https://bytebuddy.net) adds a few lines to your controllers, services and repositories, to the JDBC driver, and to the places in Spring where web requests, Spring Data calls and HTTP calls pass through.
@@ -79,7 +81,7 @@ Measured on a 1-CPU Linux machine with the demo (Spring Boot 4.1, in-memory H2) 
 
 ## Tested with
 
-[Spring PetClinic](https://github.com/spring-projects/spring-petclinic), where it shows that drawing the new-pet page runs the same query 7 times; Spring Boot 3.5 (Tomcat) and 4.1 (Jetty); Java 17, 21 and 25; H2, PostgreSQL 16 and MySQL 8.0 with HikariCP; Hibernate with Spring Data JPA; `RestTemplate` and `RestClient`.
+[Spring PetClinic](https://github.com/spring-projects/spring-petclinic), where it shows that drawing the new-pet page runs the same query 7 times; [Komga](https://github.com/gotson/komga) (jOOQ and SQLite); [Tolgee](https://github.com/tolgee/tolgee-platform) (Spring Boot 4.2); Spring Boot 3.5 (Tomcat) and 4.1 (Jetty); Java 17, 21 and 25; H2, PostgreSQL 16 and MySQL 8.0 with HikariCP; Hibernate with Spring Data JPA; `RestTemplate` and `RestClient`.
 
 ## Roadmap
 

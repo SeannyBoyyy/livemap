@@ -388,7 +388,7 @@ function warn(trace) {
   if (!w) return;   // already dismissed
   const what = w.layer === 'database' ? `ran the same query ${w.count} times`
     : `made the same HTTP call to ${esc(w.name)} ${w.count} times`;
-  $('warnText').innerHTML = `<b>${esc(trace.name)}</b> ${what}<code>${esc(w.detail)}</code>`;
+  $('warnText').innerHTML = `<b>${esc(trace.name)}</b> ${what}${code(w.detail)}`;
   $('warnShow').onclick = () => choose({ trace });
   $('warnClose').onclick = () => { dismissed.add(key(w)); $('warn').hidden = true; };
   $('warn').hidden = false;

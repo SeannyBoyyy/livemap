@@ -81,7 +81,7 @@ final class Collector {
         Map<String, Outside> outside = new LinkedHashMap<>();
         StringBuilder tree = new StringBuilder();
         boolean failed = append(tree, root, outside);
-        String title = Recorder.REQUEST.equals(root.layer) ? root.detail : root.name + "." + root.detail;
+        String title = root.detail;
 
         int queries = 0;
         int calls = 0;

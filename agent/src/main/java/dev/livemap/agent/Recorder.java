@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.regex.Pattern;
 
 /**
  * Builds one call tree per web request, on the thread that handles the request.
@@ -37,6 +38,10 @@ public final class Recorder {
     private Recorder() {
     }
 
+    // Spring's patterns can hold a regex, as in {id:[0-9]+}. Only the name is worth showing.
+    private static final Pattern ROUTE_REGEX =
+            Pattern.compile("\\{([^{}:]++):(?:[^{}]++|\\{[^{}]*+\\})*+\\}");
+
     public static Object enterRequest(Object request) {
         if (CURRENT.get() != null) {
             return null; // a forward or include inside a request that is already tracked
@@ -50,15 +55,16 @@ public final class Recorder {
             Object route = call(request, "getAttribute",
                     "org.springframework.web.servlet.HandlerMapping.bestMatchingPattern");
             if (route != null) {
-                ((Span) token).detail = call(request, "getMethod") + " " + route;
+                ((Span) token).detail = call(request, "getMethod") + " "
+                        + ROUTE_REGEX.matcher(route.toString()).replaceAll("{$1}");
             }
         }
         exit(token, thrown);
     }
 
     public static Object enter(String layer, String type, String method) {
-        if (CURRENT.get() == null && !CONTROLLER.equals(layer)) {
-            return null; // startup code and scheduled jobs are not part of a request
+        if (CURRENT.get() == null) {
+            return null; // startup code, timers and event listeners are not web requests
         }
         return open(layer, type.substring(type.lastIndexOf('.') + 1), method);
     }
@@ -128,7 +134,7 @@ public final class Recorder {
         if (tree.open.isEmpty()) {
             CURRENT.remove();
             // A request that never reached your code (a CSS file, say) is not worth showing.
-            if (!REQUEST.equals(span.layer) || !span.children.isEmpty()) {
+            if (!span.children.isEmpty()) {
                 FINISHED.offer(span); // never blocks the application
             }
         }

@@ -15,6 +15,16 @@ class RecorderTest {
 
     /** What the recorder needs from a servlet request. */
     public static final class FakeRequest {
+        private final String route;
+
+        public FakeRequest() {
+            this("/orders/{id}");
+        }
+
+        public FakeRequest(String route) {
+            this.route = route;
+        }
+
         public String getMethod() {
             return "GET";
         }
@@ -24,7 +34,7 @@ class RecorderTest {
         }
 
         public Object getAttribute(String name) {
-            return "/orders/{id}";
+            return route;
         }
     }
 
@@ -70,6 +80,17 @@ class RecorderTest {
         Recorder.FINISHED.clear();
     }
 
+    /** Runs "work" inside a controller method of a web request, and returns what the page would get. */
+    private String inRequest(Runnable work) {
+        FakeRequest request = new FakeRequest();
+        Object root = Recorder.enterRequest(request);
+        Object controller = Recorder.enter("controller", "demo.OrderController", "one");
+        work.run();
+        Recorder.exit(controller, null);
+        Recorder.exitRequest(root, request, null);
+        return collector.toJson(Recorder.FINISHED.remove());
+    }
+
     @Test
     void aConnectionPoolAroundTheDriverCountsAsOneQuery() {
         FakeRequest request = new FakeRequest();
@@ -90,13 +111,11 @@ class RecorderTest {
 
     @Test
     void theSameQueryFiveTimesIsAWarning() {
-        Object controller = Recorder.enter("controller", "demo.OrderController", "report");
-        for (int id = 1; id <= 5; id++) {
-            Recorder.exit(Recorder.enterQuery(new Object(), "select * from items where order_id = " + id), null);
-        }
-        Recorder.exit(controller, null);
-
-        String json = collector.toJson(Recorder.FINISHED.remove());
+        String json = inRequest(() -> {
+            for (int id = 1; id <= 5; id++) {
+                Recorder.exit(Recorder.enterQuery(new Object(), "select * from items where order_id = " + id), null);
+            }
+        });
         assertTrue(json.contains("\"warnings\":[{\"layer\":\"database\",\"name\":\"Database\","
                 + "\"detail\":\"select * from items where order_id = ?\",\"count\":5}]"), json);
     }
@@ -105,23 +124,17 @@ class RecorderTest {
     void preparedStatementsKeepTheirSql() {
         Object statement = new Object();
         Recorder.prepared(statement, "select name from products");
-        Object controller = Recorder.enter("controller", "demo.ProductController", "list");
-        Recorder.exit(Recorder.enterQuery(statement, null), null);
-        Recorder.exit(controller, null);
-
-        String json = collector.toJson(Recorder.FINISHED.remove());
+        String json = inRequest(() -> Recorder.exit(Recorder.enterQuery(statement, null), null));
         assertTrue(json.contains("\"detail\":\"select name from products\""), json);
     }
 
     @Test
     void httpCallsShowNoSecretsAndAreCountedOnce() {
-        Object controller = Recorder.enter("controller", "demo.StockController", "check");
-        Object outer = Recorder.enterHttpCall(new FakeHttpRequest());
-        assertNull(Recorder.enterHttpCall(new FakeHttpRequest())); // an interceptor's inner request
-        Recorder.exit(outer, null);
-        Recorder.exit(controller, null);
-
-        String json = collector.toJson(Recorder.FINISHED.remove());
+        String json = inRequest(() -> {
+            Object outer = Recorder.enterHttpCall(new FakeHttpRequest());
+            assertNull(Recorder.enterHttpCall(new FakeHttpRequest())); // an interceptor's inner request
+            Recorder.exit(outer, null);
+        });
         assertTrue(json.contains("\"name\":\"stock.example:8081\",\"detail\":\"GET /items/{id}\""), json);
         assertTrue(json.contains("\"calls\":1,"), json);
         assertFalse(json.contains("secret"), json);
@@ -130,37 +143,43 @@ class RecorderTest {
     @Test
     void aHostNameWithAnUnderscoreStaysOnTheMap() {
         FakeHttpRequest request = new FakeHttpRequest("http://user:secret@order_service:8080/items/42");
-        Object controller = Recorder.enter("controller", "demo.StockController", "check");
-        Recorder.exit(Recorder.enterHttpCall(request), null);
-        Recorder.exit(controller, null);
-
-        String json = collector.toJson(Recorder.FINISHED.remove());
+        String json = inRequest(() -> Recorder.exit(Recorder.enterHttpCall(request), null));
         assertTrue(json.contains("\"name\":\"order_service:8080\",\"detail\":\"GET /items/{id}\""), json);
         assertFalse(json.contains("secret"), json);
     }
 
     @Test
     void springDataCallsAreNamedAfterTheRepositoryInterface() {
-        Object controller = Recorder.enter("controller", "demo.OrderController", "list");
-        Recorder.exit(Recorder.enterRepository(new FakeInvocation()), null);
-        Recorder.exit(controller, null);
-
-        String json = collector.toJson(Recorder.FINISHED.remove());
+        String json = inRequest(() -> Recorder.exit(Recorder.enterRepository(new FakeInvocation()), null));
         assertTrue(json.contains("\"layer\":\"repository\",\"name\":\"Orders\",\"detail\":\"toString\""), json);
     }
 
     @Test
     void workOutsideARequestIsIgnored() {
         assertNull(Recorder.enter("service", "demo.CleanupJob", "run"));
+        assertNull(Recorder.enter("controller", "demo.EventController", "heartbeat")); // a timer in a controller
         assertNull(Recorder.enterQuery(new Object(), "delete from carts"));
         assertEquals(0, Recorder.FINISHED.size());
     }
 
     @Test
     void anExceptionMarksTheRequestAsFailed() {
-        Object controller = Recorder.enter("controller", "demo.OrderController", "one");
-        Recorder.exit(controller, new IllegalStateException());
+        FakeRequest request = new FakeRequest();
+        Object root = Recorder.enterRequest(request);
+        Recorder.exit(Recorder.enter("controller", "demo.OrderController", "one"), new IllegalStateException());
+        Recorder.exitRequest(root, request, null);
 
         assertTrue(collector.toJson(Recorder.FINISHED.remove()).contains("\"failed\":true,\"queries\""));
+    }
+
+    @Test
+    void aRouteIsShownWithoutItsRegex() {
+        FakeRequest request = new FakeRequest("/projects/{id:[0-9]+}/files/{code:\\w{3}}/{*rest}");
+        Object root = Recorder.enterRequest(request);
+        Recorder.exit(Recorder.enter("controller", "demo.FileController", "one"), null);
+        Recorder.exitRequest(root, request, null);
+
+        String json = collector.toJson(Recorder.FINISHED.remove());
+        assertTrue(json.contains("\"name\":\"GET /projects/{id}/files/{code}/{*rest}\""), json);
     }
 }
