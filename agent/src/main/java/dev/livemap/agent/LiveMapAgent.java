@@ -12,6 +12,7 @@ import static net.bytebuddy.matcher.ElementMatchers.isSynthetic;
 import static net.bytebuddy.matcher.ElementMatchers.nameContains;
 import static net.bytebuddy.matcher.ElementMatchers.nameStartsWith;
 import static net.bytebuddy.matcher.ElementMatchers.named;
+import static net.bytebuddy.matcher.ElementMatchers.namedOneOf;
 import static net.bytebuddy.matcher.ElementMatchers.none;
 import static net.bytebuddy.matcher.ElementMatchers.not;
 import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
@@ -75,15 +76,19 @@ public final class LiveMapAgent {
         return fallback;
     }
 
+    // A class can have one of these annotations itself, or have an annotation that has it. Spring treats both
+    // the same, so an app's own @ApiController that holds @RestController must count too (up to two steps).
+    static ElementMatcher.Junction<TypeDescription> stereotype(String... names) {
+        ElementMatcher.Junction<TypeDescription> wanted = namedOneOf(names);
+        return isAnnotatedWith(wanted.or(isAnnotatedWith(wanted.or(isAnnotatedWith(wanted)))));
+    }
+
     // Everything is matched by name, so the agent does not depend on Spring or on a JDBC driver.
     private static void instrument(Instrumentation instrumentation) {
-        ElementMatcher.Junction<TypeDescription> controller =
-                isAnnotatedWith(named("org.springframework.web.bind.annotation.RestController"))
-                        .or(isAnnotatedWith(named("org.springframework.stereotype.Controller")));
-        ElementMatcher.Junction<TypeDescription> service =
-                isAnnotatedWith(named("org.springframework.stereotype.Service"));
-        ElementMatcher.Junction<TypeDescription> repository =
-                isAnnotatedWith(named("org.springframework.stereotype.Repository"));
+        ElementMatcher.Junction<TypeDescription> controller = stereotype(
+                "org.springframework.stereotype.Controller", "org.springframework.web.bind.annotation.RestController");
+        ElementMatcher.Junction<TypeDescription> service = stereotype("org.springframework.stereotype.Service");
+        ElementMatcher.Junction<TypeDescription> repository = stereotype("org.springframework.stereotype.Repository");
         ElementMatcher.Junction<TypeDescription> skipped = none();
         for (String prefix : SKIPPED) {
             skipped = skipped.or(nameStartsWith(prefix));

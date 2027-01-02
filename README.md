@@ -81,7 +81,7 @@ Bigger apps lose more time at startup. In tests, Komga and Tolgee took several s
 
 ## Tested with
 
-[Spring PetClinic](https://github.com/spring-projects/spring-petclinic), where it shows that drawing the new-pet page runs the same query 7 times; [Komga](https://github.com/gotson/komga) (jOOQ and SQLite); [Tolgee](https://github.com/tolgee/tolgee-platform) (Spring Boot 4.2); Spring Boot 3.5 (Tomcat) and 4.1 (Jetty); Java 17, 21 and 25; H2, PostgreSQL 16 and MySQL 8.0 with HikariCP; Hibernate with Spring Data JPA; `RestTemplate` and `RestClient`.
+[Spring PetClinic](https://github.com/spring-projects/spring-petclinic), where it shows that drawing the new-pet page runs the same query 7 times; [Komga](https://github.com/gotson/komga) (jOOQ and SQLite); [Tolgee](https://github.com/tolgee/tolgee-platform) (Spring Boot 4.2); [Stirling-PDF](https://github.com/Stirling-Tools/Stirling-PDF); [Apollo](https://github.com/apolloconfig/apollo) (MySQL, services calling each other); Spring Boot 3.5 (Tomcat) and 4.1 (Jetty); Java 17, 21 and 25; H2, PostgreSQL 16 and MySQL 8.0 with HikariCP; Hibernate with Spring Data JPA; `RestTemplate` and `RestClient`.
 
 ## Roadmap
 
